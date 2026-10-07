@@ -1,22 +1,51 @@
-﻿# Worked change
+# Worked change
 
-The exact original is [inMemoryCache.ts.before](snapshots/src-lib-cache-inMemoryCache.ts.before). It declared only a Map and methods for TTL reads, writes, and invalidation. The corrected [inMemoryCache.ts](../src/lib/cache/inMemoryCache.ts) adds:
+The before-state is [snapshots/src-lib-cache-inMemoryCache.ts.before](snapshots/src-lib-cache-inMemoryCache.ts.before).
+Three hunks were added (compare with `diff --strip-trailing-cr`):
 
 ```ts
+// lines 15-19
 constructor(private readonly maxEntries = 100) {
-  if (!Number.isSafeInteger(maxEntries)) throw new RangeError("maxEntries must be a finite safe integer");
+  if (!Number.isSafeInteger(maxEntries)) {
+    throw new RangeError("maxEntries must be a finite safe integer");
+  }
 }
 
-set(key, value, ttlMs) {
-  if (this.maxEntries <= 0) return;
-  if (this.store.size >= this.maxEntries && !this.store.has(key)) {
-    const oldestKey = this.store.keys().next().value;
-    if (oldestKey !== undefined) this.store.delete(oldestKey);
+// lines 37-39, inside set()
+if (this.maxEntries <= 0) {
+  return;
+}
+
+// lines 42-47, inside set()
+if (this.store.size >= this.maxEntries && !this.store.has(key)) {
+  const oldestKey = this.store.keys().next().value;
+  if (oldestKey !== undefined) {
+    this.store.delete(oldestKey);
   }
-  this.store.set(key, { value, expiresAt: Date.now() + ttlMs });
 }
 ```
 
-The `!this.store.has(key)` check matters. Replacing a key should refresh its value and expiry without throwing out an unrelated entry. The zero guard matters because an empty Map has no oldest key; without it, a nominally disabled cache would still store values.
+`get` and `invalidate` are unchanged.
 
-The runtime test calls this real class. Capacity zero reads null after a write. Capacity one retains the first value until the second distinct key arrives, then the first read is null and the second succeeds. A third test confirms the existing prefix invalidation behavior remains intact. No evaluator source is altered, so the diff stays at the reusable state primitive.
+## Why each guard exists
+
+- **`Number.isSafeInteger`.** `size >= NaN` is always false, so a `NaN` capacity would silently disable
+  eviction; `Infinity` would do the same honestly. Fractions make the bound ambiguous.
+- **`maxEntries <= 0` early return.** Without it, an empty map has no oldest key to delete, so a "disabled"
+  cache would still store the first value.
+- **`!this.store.has(key)`.** Replacing a key does not grow the map, so evicting another entry would be
+  pure churn.
+- **`oldestKey !== undefined`.** A truthiness check (`if (oldestKey)`) would skip eviction when the oldest
+  key is `''`; the lab's fourth test uses `''` precisely to pin this.
+
+## What did not change
+
+The evaluator still constructs both caches with the default (`evaluationService.ts:48-49`). No call site
+passes a capacity, so the effective bound is 100 entries per cache per process.
+
+## Exercise
+
+**Goal:** Predict a regression.
+**Check:** If line 44 were changed to `if (oldestKey)`, which lab test fails? Expected: test 4
+(replacement at capacity), because the oldest key is `''` and would never be evicted, so after
+`set('c', 4, 1000)` the map would exceed capacity and `get('')` would return 3 instead of `null`.

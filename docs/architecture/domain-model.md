@@ -61,3 +61,23 @@ Entities:
   Schema/model: `prisma/schema.prisma`
   Primary service: `src/services/exposureMetricService.ts`
   Purpose: aggregated exposure counts for operator dashboards.
+
+## Invariants and where they live
+
+| Invariant | Enforced by |
+|---|---|
+| One version number per flag | `@@unique([featureFlagId, versionNumber])`, `prisma/schema.prisma:111`; number assigned as max+1 in `featureFlagRepository.ts:276-287` |
+| One counter row per flag, version, account, environment, variant and UTC day | `@@unique(...)` at `schema.prisma:151`, upserted in `exposureMetricRepository.ts:28-40` |
+| Rollback target is a published version of the same flag | `featureFlagService.ts:118-124` |
+| Rule priority unique per environment | `assertUniqueRulePriority`, `featureFlagService.ts:149-160` (service only, no DB constraint) |
+| No dependency cycles | evaluation time only, `evaluationService.ts:117-119` |
+
+## State writes on `FeatureFlag`
+
+- Publish sets `activeVersionId` and `status: "ACTIVE"` (`featureFlagRepository.ts:313-319`).
+- Rollback sets `activeVersionId`, `status: "ACTIVE"` and clears `isKillSwitched` (`:334-343`).
+- Kill switch sets `isKillSwitched` **and** `status: "ACTIVE"` (`:324-333`) — so toggling it on a `DRAFT` flag
+  activates the flag.
+
+**Exercise — Goal:** find the surprising write. **Check:** list every repository function that writes
+`status: "ACTIVE"` and say which one a reviewer would not expect (`setKillSwitch`).

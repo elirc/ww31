@@ -34,11 +34,19 @@ Risk if wrong: Operators can activate unpublished or unrelated versions.
 Where to look: `src/services/evaluationService.ts` — `evaluateFlag()` applies kill switches, dependencies, segment checks, percentage rollout, caching, and metrics.
 Also see: `src/lib/flags/bucketing.ts` and `src/lib/flags/segments.ts`.
 Risk if wrong: Services get non-deterministic or unsafe rollout answers.
+Order of checks in `evaluateFlag()`: snapshot (52), not found (54-65), no active version (67-78), kill switch
+(80-91), decision cache (101-115), cycle check (117-121), dependencies (124-166), bucket and first matching rule
+(168-183). Rules are tried in the order the repository returns them; check that order in
+`getFeatureFlagByKeyWithActiveVersion()` before relying on `priority`.
 
 ## Caching hot decisions
 Where to look: `src/services/evaluationService.ts` — `snapshotCache`, `decisionCache`, and `invalidateFlagCaches()`.
 Also see: `src/lib/cache/inMemoryCache.ts` for the TTL cache primitive.
 Risk if wrong: Publish/rollback operations leave stale behavior active in services.
+Details in this clone: snapshots live 15 s and decisions 5 s (`evaluationService.ts:228, 155, 196`); both caches are
+bounded at 100 entries with FIFO eviction (`inMemoryCache.ts:15, 42-47`); invalidation is called only from the flag
+routes, and only for the changed flag's key prefix, so dependents' cached decisions and other processes are not
+cleared.
 
 ## Audit-friendly versioning
 Where to look: `prisma/schema.prisma` — `FeatureFlag.activeVersionId` plus `FlagVersion`.

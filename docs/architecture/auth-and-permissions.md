@@ -22,6 +22,30 @@ Service auth is separate from human auth. `src/lib/auth/session.ts` exposes `req
 
 Environment scoping is the main isolation boundary for machine callers in this project. `src/app/api/sdk/evaluate/route.ts` checks `serviceAccount.allowedEnvironments.includes(body.environment)` and rejects with `ForbiddenError` if not. The test in `tests/isolation/sdk-environment-scope.test.ts` covers that rejection path.
 
+## Line-level details
+
+- Session lookup: `src/lib/auth/session.ts:27-49` reads the `flagship_session` cookie, looks up
+  `Session.tokenHash = HMAC-SHA256(SESSION_SECRET, token)` (`src/lib/auth/token.ts:15-18`), and rejects missing or
+  expired rows. Roles come from the `User` row on every request, so a role change takes effect immediately.
+- Service lookup: `session.ts:51-79` requires `Authorization: Bearer …`, looks up the same HMAC, and rejects
+  inactive accounts. `allowedEnvironments` is a JSON column coerced to strings (lines 68-70).
+- Tokens are 24 random bytes in hex with a prefix (`token.ts:11-13`).
+- Passwords use `scryptSync(password, salt, 64)` (`src/lib/auth/password.ts:9-16`); the constant named
+  `SCRYPT_COST` is actually the derived key length, and Node's default scrypt cost applies.
+- Full matrix (`permissions.ts:21-30`): `flags:read`, `segments:read`, `services:read`, `metrics:read` for all three
+  roles; `flags:write` and `segments:write` for ADMIN and OPERATOR; `flags:publish` and `services:write` for ADMIN.
+- `flags:publish` guards publish, rollback and the kill-switch `PATCH` on `src/app/api/flags/[flagId]/route.ts:29`.
+
+## Review notes
+
+- Rotating `SESSION_SECRET` invalidates every session **and** every service token at once, because both hashes
+  use it (`token.ts:17`).
+- Segment matching is described as failing closed, but `notEquals` on a missing attribute returns true
+  (`src/lib/flags/segments.ts:19-20`), widening exposure.
+
+**Exercise — Goal:** confirm immediate role changes. **Check:** trace `requireUserSession` and state where the role
+comes from (`session.user.role`, line 47, read from the database on every request).
+
 Multi-tenancy is intentionally not included. To add it later without a rewrite:
 
 - Add `tenantId` to `FeatureFlag`, `FlagVersion`, `Segment`, `ServiceAccount`, and `ExposureMetric` in `prisma/schema.prisma`.

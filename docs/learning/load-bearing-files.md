@@ -55,3 +55,27 @@
 - What it calls: `src/hooks/useFeatureFlags.ts`, `src/hooks/useSegments.ts`, `src/hooks/useSession.ts`
 - What would break or become insecure if this file were wrong: Operators could send malformed intent or misunderstand which version is active.
 - What a junior engineer would likely miswrite here: Duplicating backend business rules in the component.
+
+## src/lib/cache/inMemoryCache.ts
+- What it does: Process-local TTL cache with a capacity bound (default 100, FIFO eviction) and prefix invalidation.
+- What calls it: `src/services/evaluationService.ts:48-49` (snapshot and decision caches).
+- What would break if it were wrong: Unbounded memory growth (the pre-fix state), or eviction churn that defeats caching.
+- What a junior engineer would likely miswrite here: Evicting on replacement, or using a truthiness check that never evicts an empty-string key.
+
+## src/lib/flags/segments.ts
+- What it does: Evaluates segment rules against subject attributes (lines 11-33).
+- What calls it: `evaluationService.ts:177`.
+- What would break if it were wrong: Audiences silently widen or narrow. `notEquals` already widens for missing attributes (line 20).
+- What a junior engineer would likely miswrite here: Comparing with `!==` without first checking the attribute is present.
+
+## Load-bearing lines (quick index)
+
+| File | Line(s) | Why |
+|---|---|---|
+| `src/lib/flags/bucketing.ts` | 10-14 | SHA-256 of `flagKey:subjectKey`, first 8 hex chars mod 100 — changing it reshuffles every rollout |
+| `src/services/evaluationService.ts` | 182 | `bucket < rule.percentage` — percentage 0 never matches, 100 always does |
+| `src/services/evaluationService.ts` | 232-244 | Decision key includes `versionId`, so a publish changes keys even without invalidation |
+| `src/app/api/sdk/evaluate/route.ts` | 20-22 | Environment isolation for service accounts |
+
+**Exercise — Goal:** reason about rollout math. **Check:** explain why a rule with `percentage: 30` matches about 30%
+of subjects, and why raising it to 40 keeps every previously matched subject matched (same bucket, larger threshold).

@@ -1,11 +1,37 @@
-﻿# Practice
+# Practice
 
-Exercise one: construct `new InMemoryCache(0)`, call `set('x', 1, 5000)`, and predict `get('x')`. Answer: null, because disabled capacity returns before insertion.
+## 1 — disabled cache
+**Goal:** Apply the zero guard. `new InMemoryCache(0)`, `set('x', 1, 5000)`, `get('x')`.
+**Check:** You predict `null` and cite `inMemoryCache.ts:37-39`.
 
-Exercise two: with capacity two, insert A then B, then C. Which key disappears? A, because Map iteration preserves insertion order and C is a new key. Explain why this is FIFO-like rather than LRU: reading A does not move it.
+## 2 — FIFO order
+**Goal:** Predict eviction. Capacity 2: set A, set B, `get(A)`, set C.
+**Check:** You name the evicted key (A) and explain why the read did not protect it.
 
-Exercise three: with capacity two, insert A and B, then replace A. Should B disappear? No. The existing-key check prevents eviction when map size does not increase. Add a regression if a future refactor changes this behavior.
+## 3 — replacement
+**Goal:** Protect unrelated entries. Capacity 2: set A, set B, set A again.
+**Check:** B survives; you cite the `has(key)` guard on line 42.
 
-Exercise four: call `invalidate('flag:')` after storing `flag:a` and `other`. Which values remain? Only `other`. This is a prefix contract, distinct from full invalidation with no argument.
+## 4 — prefix invalidation
+**Goal:** Read `invalidate`. Store `flag:a` and `other`, call `invalidate('flag:')`.
+**Check:** Only `other` remains (lines 61-65).
 
-Exercise five: ask whether maxEntries prevents stale flag decisions. It does not. TTL and mutation-route invalidation govern freshness. Ask whether it prevents tenant leakage. It does not. Key design and authorization govern that boundary. State these limits before recommending the cache as a security control.
+## 5 — limits
+**Goal:** Separate concerns. Does `maxEntries` prevent stale decisions? Tenant leakage?
+**Check:** You answer "no" to both and name what does control freshness (TTL and route-level invalidation).
+
+## 6 — invalidation reach
+**Goal:** Find the gap in where invalidation is called.
+**Check:** Grep `invalidateFlagCaches` and list every caller. You should find only route files under
+`src/app/api/flags/`, and conclude that a service-level caller (a script, a test, a future job) would not
+invalidate.
+
+## 7 — fail-open segment rule
+**Goal:** Test the "fail closed" claim. A segment rule `{ attribute: "country", operator: "notEquals", value: "DE" }`
+is evaluated for a subject with no `country` attribute.
+**Check:** You state whether `matchesSegment` returns true or false, citing `src/lib/flags/segments.ts:19-20`,
+and compare with the comment at line 15.
+
+## 8 — kill switch on a draft
+**Goal:** Read a state write. Call `setFlagKillSwitch` on a `DRAFT` flag.
+**Check:** You state the flag's `status` afterwards, citing `featureFlagRepository.ts` `setKillSwitch`.

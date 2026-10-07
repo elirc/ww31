@@ -1,13 +1,39 @@
-﻿# Trace lab
+# Trace lab
 
-Trace `new InMemoryCache(1)`. Construction creates an empty Map and stores maxEntries 1. `set('first','a',1000)` sees size 0, skips eviction, and inserts first. `get('first')` finds a live entry. `set('second','b',1000)` sees size 1 and no existing second key, obtains the first Map key, deletes first, and inserts second. The next get for first is null; second returns b.
+## Table A — `new InMemoryCache(1)`, clock fixed at 1000
 
-| operation | keys before | branch | keys after |
+| Operation | Keys before | Branch | Keys after |
 |---|---|---|---|
-| set first | empty | insert | first |
-| set second | first | evict first | second |
-| invalidate second | second | prefix/full rule | empty |
+| `set('first','a',1000)` | — | size 0 < 1: insert | first |
+| `get('first')` | first | expiresAt 2000 > 1000: hit | first |
+| `set('second','b',1000)` | first | full, new key: evict `first` | second |
+| `set('second','c',1000)` | second | full, existing key: replace | second |
+| `invalidate('sec')` | second | prefix match | — |
 
-Trace a replacement with capacity one: set first again. `store.has('first')` is true, so eviction is skipped and the value/expiry are overwritten. This is why the guard includes both size and key presence.
+## Table B — capacity 2 with an empty-string key (lab test 4)
 
-Trace zero capacity: `set` returns before Map inspection, so no key exists. A debugger breakpoint on `store.set` should never trigger. The test does not trace the evaluator’s separate snapshot and decision caches; those are consumers of this primitive. Keeping the layer boundary explicit prevents a cache-unit test from being misreported as a flag-evaluation integration test.
+| Operation | Keys after | Note |
+|---|---|---|
+| `set('',1)` | `''` | |
+| `set('b',2)` | `''`, `b` | |
+| `set('',3)` | `''`, `b` | replace; `''` keeps first position |
+| `set('c',4)` | `b`, `c` | `''` is the oldest and is evicted (needs `!== undefined`, line 44) |
+
+## Table C — evaluator cache traffic (derived from `evaluationService.ts`)
+
+| Request | snapshotCache | decisionCache | Exposure rows |
+|---|---|---|---|
+| A (no deps), cold | set `A:snapshot` | set A decision | 1 for A |
+| A again within 5 s | hit | hit (`fromCache: true`) | 1 for A |
+| A kill-switched | hit or set | none | 0 |
+| A depends on B, cold | set both snapshots | set B and A decisions | 1 for B, 1 for A |
+
+A debugger breakpoint on `store.set` in a capacity-zero cache should never fire. The lab does not exercise
+Table C; it is derived by reading the evaluator.
+
+## Exercise
+
+**Goal:** Trace an invalidation.
+**Check:** After `POST /api/flags/<id>/publish` for flag `checkout`, list which keys `invalidateFlagCaches("checkout")`
+removes (every key starting with `checkout:` in both caches) and which survive (keys for other flags,
+including flags that depend on `checkout`).

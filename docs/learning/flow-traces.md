@@ -31,6 +31,23 @@
 9. `src/repositories/exposureMetricRepository.ts` — `incrementExposureMetric()` upserts the daily counter.
 10. Returns `200` with the evaluation result.
 
+Correction: steps 2 and 3 run in the opposite order — `withServiceRoute()` authenticates before the handler parses
+the body (`src/lib/http/route-context.ts:39-47`, `src/app/api/sdk/evaluate/route.ts:16-22`). Step 4 also checks the
+snapshot and decision caches (`evaluationService.ts:219-230`, `101-115`) before touching the repository.
+
+## Flow: Kill switch
+
+1. `src/components/flags/FlagConsole.tsx` — the kill-switch control calls the flag hook.
+2. `src/app/api/flags/[flagId]/route.ts:25-35` — `PATCH()` requires `flags:publish` and calls `setFlagKillSwitch()`.
+3. `src/services/featureFlagService.ts:106-109` — parses `toggleKillSwitchSchema`.
+4. `src/repositories/featureFlagRepository.ts:324-333` — writes `isKillSwitched` and `status: "ACTIVE"`.
+5. Route — `invalidateFlagCaches(flag.key)` (`[flagId]/route.ts:32`).
+6. Next SDK evaluation on this process returns `reason: "KILL_SWITCH"` without recording an exposure
+   (`evaluationService.ts:80-91`); other processes keep serving cached snapshots for up to 15 s.
+
+**Exercise — Goal:** trace a rollback's effect on the kill switch. **Check:** after a rollback, state
+`isKillSwitched` (`false`, `featureFlagRepository.ts:340`) and explain why an operator might be surprised.
+
 ## Flow: Permission rejection on service-account creation
 1. `tests/auth/service-account-route.auth.test.ts` — calls `POST()` from `src/app/api/services/route.ts` as a viewer.
 2. `src/app/api/services/route.ts` — `POST()` requires `services:write`.

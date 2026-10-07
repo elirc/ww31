@@ -25,3 +25,18 @@ The architectural center of gravity is the evaluator path:
 8. `src/repositories/exposureMetricRepository.ts`
 
 That path is why the project uses REST instead of tRPC: multiple services need the same runtime decision engine, not just the Next.js UI.
+
+## Caching on the evaluator path
+
+`src/services/evaluationService.ts:48-49` creates two process-local `InMemoryCache` instances
+(`src/lib/cache/inMemoryCache.ts`, default capacity 100, FIFO eviction): flag snapshots for 15 s and per-subject
+decisions for 5 s. Cache invalidation is called from the flag route handlers after writes
+(`src/app/api/flags/route.ts:26` and the `[flagId]` routes), not from `featureFlagService.ts`, so it only affects
+the server process that handled the write. With more than one instance, other instances can serve the previous
+version for up to 15 s.
+
+## Exercise
+
+**Goal:** Confirm the layering claim.
+**Check:** Search `src/app/api` for `prisma.`; there should be no hits — every route goes through a service. Then
+search `src/services` for `invalidateFlagCaches(`; only the definition in `evaluationService.ts` should appear.

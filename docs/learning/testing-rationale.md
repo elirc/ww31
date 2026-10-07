@@ -31,3 +31,23 @@ A stronger production test suite would also cover:
 - valid staging evaluation
 - inactive service account rejection via `src/lib/auth/session.ts`
 - exposure metric writes only after authorization succeeds
+
+## `tests/runtime-cache-capacity.test.mjs` — six cache-capacity cases
+Added with the `astraupskill/` course, run with `node --experimental-vm-modules --test` (not Vitest). It loads the
+real `InMemoryCache` with a fixed clock and pins zero capacity, FIFO eviction, selective invalidation, replacement
+without eviction (including the `''` key), invalid-capacity rejection, and the default bound.
+
+## Missing tests with the defect each would catch
+
+| Test | Defect | Location |
+|---|---|---|
+| Segment `notEquals` with the attribute absent | Rule matches (fails open) | `src/lib/flags/segments.ts:19-20` |
+| Evaluate flag with a dependency, count exposure rows | Dependency exposures recorded too | `src/services/evaluationService.ts:125-131` |
+| Publish a self-dependency, then evaluate | Cycle accepted at publish, 409 at evaluation | `featureFlagService.ts:79-104`, `evaluationService.ts:117-119` |
+| Kill-switch a `DRAFT` flag | Flag becomes `ACTIVE` | `featureFlagRepository.ts:324-333` |
+| Two concurrent publishes | Unique-constraint failure on version number | `featureFlagRepository.ts:276-287` |
+| Rollback, then evaluate within 15 s on a second process | Stale snapshot | `evaluationService.ts:219-230` |
+
+**Exercise — Goal:** write the cheapest one. **Check:** the segment test needs no database — call
+`matchesSegment([{ attribute: "country", operator: "notEquals", value: "DE" }], {})` and assert the result you
+believe is correct; today it returns `true`.

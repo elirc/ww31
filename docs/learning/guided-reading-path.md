@@ -71,3 +71,22 @@
 **What to look for:** `FeatureFlag.activeVersionId`, `FlagVersion`, `RolloutRule`, `FlagDependency`, and `ExposureMetric`.
 **What to trace:** Used by every repository through Prisma Client.
 **What a junior would likely miss:** The schema tells you which invariants the database can help enforce and which ones must stay in service code.
+
+## Checkpoints
+
+- **After Step 1.** **Goal:** order of checks. **Check:** confirm authentication (`withServiceRoute`) runs before body
+  parsing, and that the environment check is in the route, not the service.
+- **After Step 3.** **Goal:** know what a hash protects. **Check:** say what happens to service tokens if
+  `SESSION_SECRET` changes (all stop resolving; `token.ts:17`).
+- **After Step 5.** **Goal:** read the evaluator's caches. **Check:** list the two TTLs (15 s snapshot, 5 s decision)
+  and where invalidation is called from (route files only).
+- **After Step 5 (again).** **Goal:** test the fail-closed claim. **Check:** evaluate `matchesSegment` by hand for
+  `notEquals` with a missing attribute (`segments.ts:20` returns `true`).
+- **After Step 7.** **Goal:** find what publish does not validate. **Check:** confirm `publishFlagVersion` never checks
+  for dependency cycles.
+
+## Optional Step 13 — `src/lib/cache/inMemoryCache.ts` and `tests/runtime-cache-capacity.test.mjs`
+
+**Why read this:** It is the subject of the `astraupskill/` course — adding a capacity bound to the evaluator's cache.
+**What to look for:** The constructor check (lines 15-19), the disabled guard (37-39), and the replacement-aware eviction (42-47).
+**What a junior would likely miss:** `Map.set` on an existing key keeps its insertion position, so FIFO evicts recently refreshed keys too.

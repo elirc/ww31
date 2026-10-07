@@ -136,3 +136,19 @@ Reviewer focus:
 - `tests/state/rollback-transition.test.ts`: verify the invalid transition is blocked before repository writes.
 - `docs/learning/flow-traces.md`: verify the traces match the implemented files and function names.
 Junior reviewer blind spot: approving “happy-path only” tests that never exercise the dangerous rejection branches.
+
+### Later change — bound the in-memory cache
+Purpose in one sentence: give `InMemoryCache` a validated capacity (default 100) with replacement-aware FIFO eviction.
+Files: `src/lib/cache/inMemoryCache.ts` (before-state in `astraupskill/snapshots/`), `tests/runtime-cache-capacity.test.mjs`.
+
+## Retrospective: did the reviewer focus hold?
+
+- **Slice 3, "verify ... cache invalidation assumptions."** Invalidation exists but only in routes and only for the
+  changed flag; dependents and other processes keep stale entries (5-15 s). The pre-fix cache was also unbounded.
+- **Slice 2, "verify transactional writes create a complete version graph."** Holds for one publish
+  (`featureFlagService.ts:89-101`); concurrent publishes can collide on the version number.
+- **Slice 2, "verify version ownership and published-only rollback checks."** Holds (`featureFlagService.ts:118-124`).
+- **Decision "aggregate metrics."** Holds, but dependency evaluations add exposure counts no client requested.
+
+**Exercise — Goal:** write a decision record. **Check:** draft "Where should cache invalidation live?" with options
+(route, service, database trigger plus pub/sub) and a con for each grounded in this codebase.
